@@ -16,14 +16,17 @@ const ALLOWED_TYPES: Record<string, string> = {
 const MAX_BYTES = 8 * 1024 * 1024
 
 // Returns the order when the caller owns it (or is admin), otherwise null.
+// The session check and the order lookup are two separate round trips to
+// Supabase, and neither needs the other's answer, so they run together.
 async function authorize(id: string) {
-  const authClient = await createServerClient()
-  const { data: { user } } = await authClient.auth.getUser()
-  if (!user) return null
+  const [userResult, orderResult] = await Promise.all([
+    createServerClient().then((authClient) => authClient.auth.getUser()),
+    supabase.from('orders').select('id, user_id, payment_slip_url').eq('id', id).single(),
+  ])
 
-  const { data: order } = await supabase
-    .from('orders').select('id, user_id, payment_slip_url').eq('id', id).single()
-  if (!order) return null
+  const user = userResult.data.user
+  const order = orderResult.data
+  if (!user || !order) return null
 
   if (user.email !== process.env.ADMIN_EMAIL && order.user_id !== user.id) return null
   return order
