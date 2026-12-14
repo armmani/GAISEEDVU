@@ -33,6 +33,11 @@ function OrderCard({ order, showReorder }: { order: Order; showReorder?: boolean
               <span className="text-xs font-bold rounded-full px-2 py-0.5" style={{ background: colors.bg, color: colors.text }}>
                 {ORDER_STATUS_LABEL[order.status]}
               </span>
+              {!order.payment_slip_url && ACTIVE_STATUSES.includes(order.status) && (
+                <span className="text-xs font-bold rounded-full px-2 py-0.5" style={{ background: '#ffd6d6', color: '#c0392b' }}>
+                  รอชำระเงิน
+                </span>
+              )}
             </div>
             {orderItems.map((it, i) => (
               <p key={i} className="text-sm font-bold" style={{ color: '#4a2728' }}>

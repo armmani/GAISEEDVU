@@ -463,7 +463,7 @@ export default function OrderDetailPage() {
             style={{ background: 'white', borderColor: '#e8c4c4', color: '#4a2728' }}>
             <ExternalLink size={16} /> ดูสลิปโอนเงิน
           </a>
-        ) : order.status === 'pending' && (
+        ) : order.status !== 'cancelled' && order.status !== 'completed' && (
           <Link href={`/order/${order.id}`}
             className="block text-center rounded-2xl py-3 text-sm font-bold"
             style={{ background: '#4a2728', color: '#f2dada' }}>

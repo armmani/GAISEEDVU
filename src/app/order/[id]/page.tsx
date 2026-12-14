@@ -91,7 +91,7 @@ export default function OrderConfirmPage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
       setSlipUploaded(true)
-      toast.success('แนบสลิปสำเร็จ! รอ admin ยืนยันนะคะ 🐔')
+      toast.success(order?.status === 'pending' ? 'แนบสลิปสำเร็จ! รอ admin ยืนยันนะคะ 🐔' : 'แนบสลิปสำเร็จ! ขอบคุณค่ะ 💗')
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'อัพโหลดไม่สำเร็จ')
     } finally {
@@ -250,13 +250,13 @@ export default function OrderConfirmPage() {
             <div className="text-4xl mb-2">✅</div>
             <h3 className="font-bold text-lg" style={{ color: '#4a2728' }}>แนบสลิปเรียบร้อยแล้ว!</h3>
             <p className="text-sm mt-1" style={{ color: '#7a4a4b' }}>
-              รอ admin ยืนยันออเดอร์นะคะ 🐔
+              {order.status === 'pending' ? 'รอ admin ยืนยันออเดอร์นะคะ 🐔' : 'ร้านได้รับสลิปแล้ว ขอบคุณค่ะ 💗'}
             </p>
           </div>
         )}
 
         {/* Grab Note */}
-        {!isPickup && (
+        {!isPickup && order.status === 'pending' && (
           <div className="rounded-2xl p-4 border-2" style={{ background: 'white', borderColor: '#e8c4c4' }}>
             <p className="text-sm font-semibold" style={{ color: '#4a2728' }}>
               🛵 หลัง admin ยืนยันแล้ว เราจะเรียก Grab และแจ้งให้ทราบนะคะ

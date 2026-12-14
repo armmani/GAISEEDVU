@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import toast from 'react-hot-toast'
-import { MapPin, Truck, ExternalLink, RefreshCw, ToggleLeft, ToggleRight, LogOut, Users, ClipboardList, Tag, X, ChefHat, CalendarOff, Trash2, AlertTriangle, MessageCircle } from 'lucide-react'
-import { PICKUP_LOCATIONS, ORDER_STATUS_LABEL, PRICE_PER_PIECE, SIGNUP_CODE_PRICE, getOrderItems, itemLabel, formatOrderedAt, findDuplicates, type Order, type OrderStatus } from '@/lib/types'
+import { MapPin, Truck, ExternalLink, RefreshCw, ToggleLeft, ToggleRight, LogOut, Users, ClipboardList, Tag, X, ChefHat, CalendarOff, Trash2, AlertTriangle, MessageCircle, Receipt, Plus, Minus } from 'lucide-react'
+import { PICKUP_LOCATIONS, ORDER_STATUS_LABEL, PRICE_PER_PIECE, SIGNUP_CODE_PRICE, PEPPER_LEVEL_LABEL, ITEM_SALT_LEVEL_LABEL, getOrderItems, itemLabel, itemsTotal, formatOrderedAt, findDuplicates, type Order, type OrderItem, type OrderStatus, type PickupLocation } from '@/lib/types'
 import { createClient } from '@/lib/supabase/client'
 import InstallPrompt from '@/components/InstallPrompt'
 import PushToggle from '@/components/PushToggle'
@@ -19,6 +19,22 @@ const STATUS_COLORS: Record<OrderStatus, { bg: string; text: string }> = {
 }
 
 const STATUS_FLOW: OrderStatus[] = ['pending', 'confirmed', 'ready', 'completed']
+
+interface BillForm {
+  userId: string
+  items: OrderItem[]
+  date: string
+  location: PickupLocation
+  /** Blank = the customer's normal per-piece price. */
+  total: string
+  note: string
+}
+
+const newBillItem = (): OrderItem => ({ quantity: 1, pepper_level: 'normal', sesame_oil: false, salt_level: 'normal', half: false })
+
+function todayTH(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })
+}
 
 interface Profile {
   id: string
@@ -109,6 +125,8 @@ export default function AdminDashboard() {
   const [newBlock, setNewBlock] = useState({ start_date: '', end_date: '', note: '' })
   const [editBlock, setEditBlock] = useState<{ id: string; start_date: string; end_date: string; note: string } | null>(null)
   const [blockLoading, setBlockLoading] = useState(false)
+  const [billForm, setBillForm] = useState<BillForm | null>(null)
+  const [billLoading, setBillLoading] = useState(false)
 
   // Everyone the shop can write to first, for the chat tab's customer picker.
   const chatCustomers = useMemo<ChatCustomer[]>(() => profiles.map(p => ({
@@ -278,6 +296,45 @@ export default function AdminDashboard() {
     fetchData()
   }
 
+  function openBill(userId = '') {
+    setBillForm({ userId, items: [newBillItem()], date: todayTH(), location: 'donmueang', total: '', note: 'ไก่ที่ร้านเหลือ' })
+  }
+
+  /** The per-piece price this customer pays today: their active special price, else the shop's. */
+  function priceFor(userId: string): number {
+    const p = pricingMap[userId]
+    const active = p && (!p.expires_at || new Date(p.expires_at) > new Date())
+    return active ? p.price_per_piece : shop.price_per_piece
+  }
+
+  function patchBillItem(idx: number, patch: Partial<OrderItem>) {
+    setBillForm(f => f ? { ...f, items: f.items.map((it, i) => i === idx ? { ...it, ...patch } : it) } : f)
+  }
+
+  async function submitBill() {
+    if (!billForm) return
+    if (!billForm.userId) return toast.error('กรุณาเลือกลูกค้า')
+    setBillLoading(true)
+    const res = await fetch('/api/admin/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: billForm.userId,
+        items: billForm.items,
+        pickup_date: billForm.date,
+        pickup_location: billForm.location,
+        total_amount: billForm.total.trim() === '' ? null : Number(billForm.total),
+        note: billForm.note,
+      }),
+    })
+    const d = await res.json().catch(() => ({}))
+    setBillLoading(false)
+    if (!res.ok) return toast.error(d.error || 'เปิดบิลไม่สำเร็จ')
+    setOrders(prev => [d as Order, ...prev])
+    setBillForm(null)
+    toast.success(`เปิดบิล #${String(d.id).slice(0, 6).toUpperCase()} แล้ว — แจ้งลูกค้าให้จ่ายแล้วค่ะ`)
+  }
+
   useEffect(() => { fetchData() }, [])
 
   // Tapping a chat notification lands on /admin/dashboard?tab=chat
@@ -389,6 +446,12 @@ export default function AdminDashboard() {
 
         {/* ORDERS TAB */}
         {tab === 'orders' && <>
+          <button onClick={() => openBill()}
+            className="w-full flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-bold border-2"
+            style={{ background: 'white', borderColor: '#4a2728', color: '#4a2728' }}>
+            <Receipt size={16} /> เปิดบิลให้ลูกค้า (ของที่ร้านเหลือ)
+          </button>
+
           {/* Stats */}
           <div className="grid grid-cols-4 gap-2">
             {(['pending', 'confirmed', 'ready', 'completed'] as OrderStatus[]).map(s => {
@@ -971,6 +1034,11 @@ export default function AdminDashboard() {
                             style={{ background: '#4a2728', color: '#f2dada' }}>
                             <MessageCircle size={14} /> ทักแชทลูกค้า
                           </button>
+                          <button onClick={() => openBill(c.userId!)}
+                            className="w-full flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold border-2"
+                            style={{ borderColor: '#4a2728', color: '#4a2728', background: 'white' }}>
+                            <Receipt size={14} /> เปิดบิลให้ลูกค้า
+                          </button>
                           <button onClick={() => setDeleteTarget(c)}
                             className="w-full flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold border-2"
                             style={{ borderColor: '#f0b4b4', color: '#c0392b', background: 'white' }}>
@@ -1150,6 +1218,149 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
+
+      {/* Open a bill on a customer's account */}
+      {billForm && (() => {
+        const unit = billForm.userId ? priceFor(billForm.userId) : shop.price_per_piece
+        const computed = itemsTotal(billForm.items, unit)
+        const qty = billForm.items.reduce((s, i) => s + i.quantity, 0)
+        const chip = (on: boolean) => ({
+          borderColor: on ? '#4a2728' : '#e8c4c4',
+          background: on ? '#4a2728' : 'white',
+          color: on ? '#f2dada' : '#4a2728',
+        })
+        return (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:px-4" style={{ background: 'rgba(74, 39, 40, 0.5)' }}
+            onClick={() => !billLoading && setBillForm(null)}>
+            <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-5 space-y-4" style={{ background: 'white' }}
+              role="dialog" aria-modal="true" aria-labelledby="bill-title"
+              onClick={e => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 id="bill-title" className="font-black text-base flex items-center gap-1.5" style={{ color: '#4a2728' }}>
+                    <Receipt size={18} /> เปิดบิลให้ลูกค้า
+                  </h3>
+                  <p className="text-xs" style={{ color: '#7a4a4b' }}>ลูกค้าจะได้แจ้งเตือนให้สแกนจ่ายและแนบสลิป ไม่ต้องกดสั่งเอง</p>
+                </div>
+                <button onClick={() => setBillForm(null)} disabled={billLoading} style={{ color: '#b89a9b' }}><X size={18} /></button>
+              </div>
+
+              <div>
+                <p className="text-xs font-bold mb-1" style={{ color: '#7a4a4b' }}>ลูกค้า</p>
+                <select value={billForm.userId}
+                  onChange={e => setBillForm(f => f ? { ...f, userId: e.target.value } : f)}
+                  className="w-full rounded-lg px-3 py-2 border-2 text-sm font-bold"
+                  style={{ borderColor: '#e8c4c4', color: '#4a2728', background: 'white' }}>
+                  <option value="">— เลือกลูกค้า —</option>
+                  {[...profiles]
+                    .sort((a, b) => (a.display_name || '~').localeCompare(b.display_name || '~', 'th'))
+                    .map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.display_name || '(ยังไม่ได้ตั้งชื่อ)'}{p.phone ? ` · ${p.phone}` : ''}{!p.display_name && p.email ? ` · ${p.email}` : ''}
+                      </option>
+                    ))}
+                </select>
+                {billForm.userId && !profiles.find(p => p.id === billForm.userId)?.has_push && !profiles.find(p => p.id === billForm.userId)?.has_telegram && (
+                  <p className="text-xs mt-1" style={{ color: '#b8860b' }}>⚠️ ลูกค้าคนนี้ไม่ได้เปิดแจ้งเตือน — บอกเค้าให้เข้าไปจ่ายที่ “ออเดอร์ของฉัน” ด้วยนะ</p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-bold" style={{ color: '#7a4a4b' }}>รายการ ({unit} บาท/ชิ้น)</p>
+                {billForm.items.map((it, idx) => (
+                  <div key={idx} className="rounded-xl border-2 p-3 space-y-2" style={{ borderColor: '#e8c4c4', background: '#fffcfc' }}>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => patchBillItem(idx, { quantity: Math.max(1, it.quantity - 1) })} disabled={it.quantity <= 1}
+                          className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-40"
+                          style={{ background: '#4a2728', color: '#f2dada' }}><Minus size={12} /></button>
+                        <span className="text-base font-black w-6 text-center" style={{ color: '#4a2728' }}>{it.quantity}</span>
+                        <button type="button" onClick={() => patchBillItem(idx, { quantity: it.quantity + 1 })}
+                          className="w-7 h-7 rounded-full flex items-center justify-center"
+                          style={{ background: '#4a2728', color: '#f2dada' }}><Plus size={12} /></button>
+                        <span className="text-xs" style={{ color: '#7a4a4b' }}>ชิ้น</span>
+                      </div>
+                      {billForm.items.length > 1 && (
+                        <button type="button" onClick={() => setBillForm(f => f ? { ...f, items: f.items.filter((_, i) => i !== idx) } : f)}
+                          style={{ color: '#b89a9b' }}><X size={15} /></button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(['normal', 'none'] as const).map(l => (
+                        <button key={`p-${l}`} type="button" onClick={() => patchBillItem(idx, { pepper_level: l })}
+                          className="rounded-lg px-2 py-1 border-2 text-xs font-semibold" style={chip(it.pepper_level === l)}>
+                          {PEPPER_LEVEL_LABEL[l]}
+                        </button>
+                      ))}
+                      {(['normal', 'none'] as const).map(l => (
+                        <button key={`s-${l}`} type="button" onClick={() => patchBillItem(idx, { salt_level: l })}
+                          className="rounded-lg px-2 py-1 border-2 text-xs font-semibold" style={chip(it.salt_level === l)}>
+                          {ITEM_SALT_LEVEL_LABEL[l]}
+                        </button>
+                      ))}
+                      <button type="button" onClick={() => patchBillItem(idx, { sesame_oil: !it.sesame_oil })}
+                        className="rounded-lg px-2 py-1 border-2 text-xs font-semibold" style={chip(it.sesame_oil)}>
+                        น้ำมันงา
+                      </button>
+                      <button type="button" onClick={() => patchBillItem(idx, { half: !it.half })}
+                        className="rounded-lg px-2 py-1 border-2 text-xs font-semibold" style={chip(it.half)}>
+                        คนละครึ่ง 60/40
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <button type="button" onClick={() => setBillForm(f => f ? { ...f, items: [...f.items, newBillItem()] } : f)}
+                  className="text-xs font-bold" style={{ color: '#1a5eb8' }}>
+                  + เพิ่มอีกสูตร
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <p className="text-xs font-bold mb-1" style={{ color: '#7a4a4b' }}>วันที่ให้ของ</p>
+                  <input type="date" value={billForm.date}
+                    onChange={e => setBillForm(f => f ? { ...f, date: e.target.value } : f)}
+                    className="w-full rounded-lg px-3 py-2 border-2 text-sm"
+                    style={{ borderColor: '#e8c4c4', color: '#4a2728' }} />
+                </div>
+                <div>
+                  <p className="text-xs font-bold mb-1" style={{ color: '#7a4a4b' }}>จุดรับ</p>
+                  <select value={billForm.location}
+                    onChange={e => setBillForm(f => f ? { ...f, location: e.target.value as PickupLocation } : f)}
+                    className="w-full rounded-lg px-2 py-2 border-2 text-sm"
+                    style={{ borderColor: '#e8c4c4', color: '#4a2728', background: 'white' }}>
+                    {(Object.keys(PICKUP_LOCATIONS) as PickupLocation[]).map(k => (
+                      <option key={k} value={k}>{PICKUP_LOCATIONS[k].split(' — ')[0]}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-xs font-bold mb-1" style={{ color: '#7a4a4b' }}>ยอดที่ให้ลูกค้าจ่าย (ว่าง = ตามราคาปกติ {computed.toLocaleString()} บาท)</p>
+                <input type="number" inputMode="numeric" min={0} value={billForm.total}
+                  onChange={e => setBillForm(f => f ? { ...f, total: e.target.value } : f)}
+                  placeholder={String(computed)}
+                  className="w-full rounded-lg px-3 py-2 border-2 text-sm font-bold"
+                  style={{ borderColor: '#e8c4c4', color: '#4a2728' }} />
+              </div>
+
+              <input type="text" value={billForm.note}
+                onChange={e => setBillForm(f => f ? { ...f, note: e.target.value } : f)}
+                placeholder="หมายเหตุถึงลูกค้า (ไม่บังคับ)"
+                className="w-full rounded-lg px-3 py-2 border-2 text-sm"
+                style={{ borderColor: '#e8c4c4', color: '#4a2728' }} />
+
+              <button onClick={submitBill} disabled={billLoading || !billForm.userId}
+                className="w-full rounded-xl py-3 text-sm font-bold disabled:opacity-50"
+                style={{ background: '#4a2728', color: '#f2dada' }}>
+                {billLoading ? 'กำลังเปิดบิล...'
+                  : `เปิดบิล ${qty} ชิ้น · ${(billForm.total.trim() === '' ? computed : Number(billForm.total) || 0).toLocaleString()} บาท`}
+              </button>
+            </div>
+          </div>
+        )
+      })()}
     </main>
   )
 }

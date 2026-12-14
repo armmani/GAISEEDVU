@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createClient as createServerClient } from '@/lib/supabase/server'
+import { sendPushToAdmin } from '@/lib/push'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -21,7 +22,7 @@ const MAX_BYTES = 8 * 1024 * 1024
 async function authorize(id: string) {
   const [userResult, orderResult] = await Promise.all([
     createServerClient().then((authClient) => authClient.auth.getUser()),
-    supabase.from('orders').select('id, user_id, payment_slip_url').eq('id', id).single(),
+    supabase.from('orders').select('id, user_id, payment_slip_url, customer_name, total_amount').eq('id', id).single(),
   ])
 
   const user = userResult.data.user
@@ -83,6 +84,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .eq('id', order.id)
 
     if (error) throw error
+
+    // Only the first slip is news; a re-upload replaces one the shop already saw.
+    if (!order.payment_slip_url) {
+      await sendPushToAdmin(supabase, {
+        title: '💸 ลูกค้าแนบสลิปแล้ว',
+        body: `#${order.id.slice(0, 6).toUpperCase()} ${order.customer_name} · ${Number(order.total_amount).toLocaleString()} บาท`,
+        url: '/admin/dashboard',
+        tag: `slip-${order.id}`,
+      })
+    }
 
     return NextResponse.json({ ok: true })
   } catch (err) {
