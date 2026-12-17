@@ -3,11 +3,12 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import toast from 'react-hot-toast'
-import { ShoppingBag, MapPin, Truck, Minus, Plus, X } from 'lucide-react'
-import { PICKUP_LOCATIONS, PRICE_PER_PIECE, TIME_SLOTS, PEPPER_LEVEL_LABEL, ITEM_SALT_LEVEL_LABEL, getOrderItems, halfPricePerPiece, itemsTotal, type DeliveryType, type PickupLocation, type OrderItem, type PepperLevel, type ItemSaltLevel } from '@/lib/types'
+import { ShoppingBag, MapPin, Truck, Minus, Plus, X, Receipt } from 'lucide-react'
+import { PICKUP_LOCATIONS, PRICE_PER_PIECE, TIME_SLOTS, PEPPER_LEVEL_LABEL, ITEM_SALT_LEVEL_LABEL, getOrderItems, halfPricePerPiece, itemsTotal, type DeliveryType, type PickupLocation, type OrderItem, type Order, type PepperLevel, type ItemSaltLevel } from '@/lib/types'
 import BottomNav from '@/components/BottomNav'
 import InstallPrompt from '@/components/InstallPrompt'
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
 
 const MapPicker = dynamic(() => import('@/components/MapPicker'), { ssr: false })
 
@@ -137,10 +138,17 @@ export default function OrderPage() {
   const [pickupTime, setPickupTime] = useState('')
   const [form, setForm] = useState({ customer_name: '', phone: '', delivery_address: '', pickup_date: '', recipient_name: '', recipient_phone: '', recipient_line_id: '', note: '' })
 
+  const [unpaid, setUnpaid] = useState<Order[]>([])
   const totalQty = items.reduce((s, i) => s + i.quantity, 0)
   const total = itemsTotal(items, pricePerPiece)
 
   useEffect(() => {
+    // Open orders with no slip yet — mostly bills the shop opened for leftover
+    // chicken, which the customer never placed and would not go looking for.
+    fetch('/api/account/orders').then(r => r.json()).then(d => {
+      if (Array.isArray(d)) setUnpaid((d as Order[]).filter(o =>
+        !o.payment_slip_url && o.status !== 'pending' && o.status !== 'cancelled' && o.status !== 'completed'))
+    }).catch(() => {})
     fetch('/api/account/pricing').then(r => r.json()).then(d => {
       if (d.price_per_piece) setPricePerPiece(d.price_per_piece)
       if (d.base_price) setBasePrice(d.base_price)
@@ -233,6 +241,27 @@ export default function OrderPage() {
         </div>
 
         <InstallPrompt variant="banner" />
+
+        {unpaid.length > 0 && (
+          <div className="rounded-2xl p-4 mb-4 border-2 space-y-2" style={{ background: '#fff5f5', borderColor: '#c0392b' }}>
+            <p className="font-bold text-sm flex items-center gap-1.5" style={{ color: '#c0392b' }}>
+              <Receipt size={16} /> บิลรอชำระ ({unpaid.length})
+            </p>
+            {unpaid.map(o => (
+              <Link key={o.id} href={`/order/${o.id}`}
+                className="flex items-center justify-between rounded-xl px-3 py-2.5"
+                style={{ background: 'white', color: '#4a2728' }}>
+                <span className="text-sm">
+                  <b>#{o.id.slice(0, 6).toUpperCase()}</b> · {o.quantity} ชิ้น · <b>{o.total_amount.toLocaleString()} บาท</b>
+                  {o.note && <span className="block text-xs" style={{ color: '#7a4a4b' }}>{o.note}</span>}
+                </span>
+                <span className="text-xs font-bold rounded-lg px-2.5 py-1.5 shrink-0" style={{ background: '#4a2728', color: '#f2dada' }}>
+                  จ่ายเลย →
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
 
         {/* Product info */}
         <div className="rounded-2xl p-5 mb-4 border-2" style={{ background: 'white', borderColor: '#e8c4c4' }}>

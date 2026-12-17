@@ -112,6 +112,15 @@ export async function POST(req: NextRequest) {
   const shortId = order.id.slice(0, 6).toUpperCase()
   const summary = `${totalQty} ชิ้น · ${total.toLocaleString()} บาท`
 
+  // Most customers have neither push nor Telegram on, so the bill also lands
+  // in their chat thread: the แชท tab shows an unread badge the next time
+  // they open the app.
+  await supabaseAdmin.from('messages').insert({
+    user_id,
+    sender: 'admin',
+    body: `🧾 ร้านเปิดบิล #${shortId} ให้นะคะ — ${summary}\nกดจ่ายได้ที่เมนู "ออเดอร์" หรือแบนเนอร์ "บิลรอชำระ" หน้าแรกได้เลยค่ะ ไม่ต้องสั่งใหม่ 💗`,
+  })
+
   if (profile?.telegram_chat_id) {
     await sendTelegram(profile.telegram_chat_id, [
       `🧾 <b>GAI SEED VU</b>`,
